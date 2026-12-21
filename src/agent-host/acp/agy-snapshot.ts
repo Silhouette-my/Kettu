@@ -95,7 +95,7 @@ async function existingDirectory(directory: string): Promise<boolean> {
   }
 }
 
-async function copyTree(source: string, target: string): Promise<void> {
+export async function copyTree(source: string, target: string): Promise<void> {
   const info = await lstat(source)
   if (info.isSymbolicLink()) throw new Error(`Refusing symlink in Antigravity artifacts: ${source}`)
   if (info.isDirectory()) {
