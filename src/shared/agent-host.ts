@@ -1993,6 +1993,10 @@ export interface PreparedInfo {
 }
 
 export interface ImportableSession {
+  /** The previous, missing workspace when the same project has moved. */
+  originalCwd?: string
+  agySource?: 'desktop' | 'cli'
+  stepCount?: number
   acpSessionId: string
   title: string | null
   updatedAt: string | null

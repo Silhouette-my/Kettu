@@ -290,6 +290,7 @@ import type {
 import type { SshSessionMode } from './ssh/policy'
 import { SERVICE_NAME } from './service-name'
 import { sliceTextAsTaskLog } from './acp/agy-task-log'
+import { copyAgyDesktopSession } from './acp/agy-snapshot'
 import { SSH_APPROVAL_WAIT_MS, type SshLeaseDurationMinutes } from '@shared/ssh-vault'
 import {
   buildGenUiFallbackMarkdown,
@@ -16129,6 +16130,7 @@ export class SessionManager {
       ...(append ? { systemPromptAppend: append } : {}),
       ...(this.wantsPromptSuggestions(record) ? { suggestions: true } : {}),
       ...(agySuggestRoute !== undefined ? { agySuggestRoute } : {}),
+      ...(record.agyCliCopy ? { agyCliCopy: true as const } : {}),
       ...(codexSuggestRoute !== undefined ? { codexSuggestRoute } : {}),
       ...(harness === 'codex' && !reached && suggestMode === 'marker'
         ? { suggestMarkerPrompt: SUGGEST_MARKER_PROMPT }
@@ -52878,6 +52880,9 @@ export class SessionManager {
         const earlier = existing === undefined && this.takenEarlier(agentId, item.sessionId)
         return {
           acpSessionId: item.sessionId,
+          ...(item.agySource ? { agySource: item.agySource } : {}),
+          ...(item.originalCwd ? { originalCwd: item.originalCwd } : {}),
+          ...(item.stepCount !== undefined ? { stepCount: item.stepCount } : {}),
           title: isIgnoredCodexTitle(agentId, item.title) ? null : sanitizedTitle(item.title),
           updatedAt: item.updatedAt,
           imported: existing !== undefined || earlier,
@@ -53072,12 +53077,31 @@ export class SessionManager {
       // Claude Code keeps the instructions it recorded outside Kettu, which have nothing of Kettu's.
       ...(claude ? { instructionsAhead: true as const } : {}),
       imported: true,
+      ...(found?.agyDesktopRoot ? { agyCliCopy: true as const } : {}),
     }
     this.stampConfig(record)
-    this.records.set(record.id, record)
-    this.indexRecordLinks(record)
-    this.saveIndex(record.id)
-    this.writeIndexNow()
+    const rollback = found?.agyDesktopRoot
+      ? await copyAgyDesktopSession(found.agyDesktopRoot, acpSessionId)
+      : null
+    try {
+      this.records.set(record.id, record)
+      this.indexRecordLinks(record)
+      this.saveIndex(record.id)
+      if (rollback) {
+        if (!(await this.deps.file.flushWritten())) {
+          throw new Error('Could not save the imported Antigravity session to the Kettu index')
+        }
+      } else {
+        this.writeIndexNow()
+      }
+    } catch (error) {
+      if (rollback) {
+        this.forget(record.id)
+        this.saveIndex()
+        await rollback()
+      }
+      throw error
+    }
     this.touch(record.id)
     return this.summary(record.id)
   }

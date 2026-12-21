@@ -763,6 +763,8 @@ export interface SessionRecord {
   branchLeafId?: string | null
   /** Brought into Kettu via `sessions.import`, so its history comes from the agent on first open. */
   imported?: true
+  /** Never route an imported CLI snapshot back to the desktop original. */
+  agyCliCopy?: true
   /** Entry ids of non-blocking decision cards still waiting for an answer while not live. */
   waitingDecisions?: string[]
   /** True once the session has recorded at least one conversation message or dispatch card. */
@@ -2133,6 +2135,7 @@ export function parseSessionsFile(data: Record<string, unknown>): SessionsFile |
         ? { branchLeafId: item.branchLeafId }
         : {}),
       ...(item.imported === true ? { imported: true as const } : {}),
+      ...(item.agyCliCopy === true ? { agyCliCopy: true as const } : {}),
       ...waitingDecisionsOf(item.waitingDecisions),
       ...(item.hasMessages === true ? { hasMessages: true as const } : {}),
       ...interruptedOf(item.interrupted),

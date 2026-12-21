@@ -214,7 +214,12 @@ export function filterImportSessions(
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
   if (words.length === 0) return [...sessions]
   return sessions.filter((s) => {
-    const haystack = [s.title ?? '', s.cwd ?? '', s.cwd ? formatImportCwd(s.cwd) : '']
+    const haystack = [
+      s.title ?? '',
+      s.cwd ?? '',
+      s.originalCwd ?? '',
+      s.cwd ? formatImportCwd(s.cwd) : '',
+    ]
       .join('\n')
       .toLowerCase()
     return words.every((word) => haystack.includes(word))
@@ -385,13 +390,20 @@ export function withKeys(
   return next
 }
 
+interface SelectedSession {
+  agentId: AgentId
+  acpSessionId: string
+  /** Null means an Antigravity conversation without an identified workspace. */
+  agyCwd?: string | null
+}
+
 /** The selectable, selected sessions still to import, in the tabs' order, deduplicated across scopes. */
 export function selectedSessions(
   agents: readonly AgentId[],
   scoped: ScopedAgentLists,
   selected: ReadonlySet<string>,
-): { agentId: AgentId; acpSessionId: string }[] {
-  const out: { agentId: AgentId; acpSessionId: string }[] = []
+): SelectedSession[] {
+  const out: SelectedSession[] = []
   const seen = new Set<string>()
   for (const agentId of agents) {
     const blocked = unselectableIdsForAgent(agentId, scoped)
@@ -401,7 +413,11 @@ export function selectedSessions(
         if (!isSelectableForImport(s) || blocked.has(s.acpSessionId)) continue
         if (!selected.has(key) || seen.has(key)) continue
         seen.add(key)
-        out.push({ agentId, acpSessionId: s.acpSessionId })
+        out.push({
+          agentId,
+          acpSessionId: s.acpSessionId,
+          ...(s.agySource ? { agyCwd: s.cwd || null } : {}),
+        })
       }
     }
   }

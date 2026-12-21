@@ -219,6 +219,13 @@ export async function resolveAgyAppDataDir(
   const meta = await readAgyConversationMeta(sessionId, home)
   const fromDb = meta?.appDataDir ?? null
   if (fromDb !== null) {
+    // CLI summaries can retain the original desktop owner even after a local import.
+    if (
+      fromDb === IDE_AGY_APP_DATA_DIR &&
+      (await hasAgyTrajectory(sessionId, DEFAULT_AGY_APP_DATA_DIR, home))
+    ) {
+      return DEFAULT_AGY_APP_DATA_DIR
+    }
     if (await hasAgyTrajectory(sessionId, fromDb, home)) return fromDb
     for (const candidate of AGY_APP_DATA_DIRS) {
       if (candidate !== fromDb && (await hasAgyTrajectory(sessionId, candidate, home))) {

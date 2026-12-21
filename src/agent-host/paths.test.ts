@@ -8,6 +8,7 @@ import {
   isAbsolutePath,
   isInside,
   normalizeLocalPath,
+  normalizeReportedCwd,
   pathKey,
   samePath,
 } from './paths'
@@ -120,6 +121,52 @@ describe('normalizeLocalPath', () => {
       'file://remote/Users/me/repo',
     )
     expect(normalizeLocalPath('', 'win32')).toBe('')
+  })
+})
+
+describe('normalizeReportedCwd', () => {
+  it('decodes safe URI escapes for an offline or remote path', () => {
+    expect(normalizeReportedCwd('/Users/alice/学习/Inference%20Engine', 'darwin')).toBe(
+      '/Users/alice/学习/Inference Engine',
+    )
+  })
+
+  it('decodes an ACP cwd with a stripped file URI when only the decoded folder exists', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'kettu-cwd-'))
+    try {
+      const name = '示例 项目'
+      const folder = path.join(root, name)
+      await mkdir(folder)
+      const encoded = path.join(root, encodeURIComponent(name))
+      expect(normalizeReportedCwd(encoded, process.platform)).toBe(folder)
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('keeps a literal percent-encoded folder name when that path exists', async () => {
+    const root = await mkdtemp(path.join(tmpdir(), 'kettu-cwd-'))
+    try {
+      const folder = path.join(root, '100%20real')
+      await mkdir(folder)
+      expect(normalizeReportedCwd(folder, process.platform)).toBe(folder)
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('leaves malformed percent escapes unchanged', () => {
+    expect(normalizeReportedCwd('/Users/alice/100%_done', 'darwin')).toBe('/Users/alice/100%_done')
+  })
+
+  it('does not decode encoded separators or dot segments', () => {
+    expect(normalizeReportedCwd('/Users/alice/a%2Fb', 'darwin')).toBe('/Users/alice/a%2Fb')
+    expect(normalizeReportedCwd('/Users/alice/%2e%2e/private', 'darwin')).toBe(
+      '/Users/alice/%2e%2e/private',
+    )
+    expect(normalizeReportedCwd('file:///Users/alice/%2e%2e/private', 'darwin')).toBe(
+      'file:///Users/alice/%2e%2e/private',
+    )
   })
 })
 

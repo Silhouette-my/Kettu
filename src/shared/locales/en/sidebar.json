@@ -646,6 +646,18 @@
   "import": {
     "title": "Import sessions into “{{project}}”",
     "description": "Sessions your agents already have for this folder or other paths, such as moved repos and worktrees.",
+    "antigravitySource": {
+      "desktop": "Antigravity Desktop",
+      "cli": "Antigravity CLI"
+    },
+    "stepCount_one": "{{count}} step",
+    "stepCount_other": "{{count}} steps",
+    "desktopCopyNotice": "Antigravity Desktop sessions are copied into the CLI store before import. The desktop originals stay unchanged.",
+    "previousFolder": "Previous folder: {{path}}",
+    "noFolder": "No folder",
+    "confirmOtherFolder_one": "Import {{count}} session from another or unknown folder into {{project}} anyway",
+    "confirmOtherFolder_other": "Import {{count}} sessions from other or unknown folders into {{project}} anyway",
+    "switchTarget": "Switch to {{project}}",
     "targetProject": "Target project",
     "targetLabel": "Into",
     "scopeLabel": "Session folder scope",

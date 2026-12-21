@@ -247,6 +247,7 @@ describe('ACP v1 跨目录 session/list 与 listAllSessions 能力 (#4778)', () 
   })
 
   it('normalizes Windows URL-pathname and file URI cwd values in session/list (#4987)', async () => {
+    const home = await makeTempHome()
     const app = agent({ name: 'agy-win-list' })
       .onRequest(methods.agent.initialize, () => ({
         protocolVersion: 1,
@@ -288,12 +289,14 @@ describe('ACP v1 跨目录 session/list 与 listAllSessions 能力 (#4778)', () 
       ...hooks(),
       agentId: 'antigravity',
       name: 'Google Antigravity',
+      home,
       platform: 'win32',
     })
     const macConn = AcpConnection.connect(inProcessTransport(app), {
       ...hooks(),
       agentId: 'antigravity',
       name: 'Google Antigravity',
+      home,
       platform: 'darwin',
     })
     try {
@@ -314,23 +317,24 @@ describe('ACP v1 跨目录 session/list 与 listAllSessions 能力 (#4778)', () 
       expect(macPage.sessions.map((s) => ({ id: s.sessionId, cwd: s.cwd }))).toEqual([
         {
           id: 's-encoded-drive',
-          cwd: '/d%3A/projects/datago-frontend-repository-v2/apps/datago-twin-isotope-separation',
+          cwd: '/d:/projects/datago-frontend-repository-v2/apps/datago-twin-isotope-separation',
         },
-        { id: 's-plain-drive', cwd: '/D:/projects/my%20app/%E4%B8%AD%E6%96%87' },
+        { id: 's-plain-drive', cwd: '/D:/projects/my app/中文' },
         { id: 's-file-uri', cwd: '/c:/Users/dev/bad%ZZ/repo' },
         { id: 's-posix', cwd: '/Users/dev/repo' },
       ])
     } finally {
       winConn.close()
       macConn.close()
+      await rm(home, { recursive: true, force: true })
     }
   })
 
   it('probes present AGY_APP_DATA_DIRS stores, skips absent ones, deduplicates, and routes appDataDir on load/resume (#4986)', async () => {
     const home = await makeTempHome()
     await seedAgyTrajectory(home, 'antigravity-cli', 'cli-1')
-    await seedAgyTrajectory(home, 'antigravity', 'desk-1')
-    await seedAgyTrajectory(home, 'antigravity', 'dup-desk')
+    await seedAgyTrajectory(home, 'antigravity-ide', 'desk-1')
+    await seedAgyTrajectory(home, 'antigravity-ide', 'dup-desk')
 
     const listRequests: Array<Record<string, unknown>> = []
     const loadRequests: Array<{ method: string; sessionId: string; meta: unknown }> = []
@@ -353,7 +357,7 @@ describe('ACP v1 跨目录 session/list 与 listAllSessions 能力 (#4778)', () 
             (params._meta as Record<string, unknown> | undefined)?.['sh.kettu/session-args'] as
               Record<string, string> | undefined
           )?.['--app-data-dir'] ?? 'antigravity-cli'
-        if (store === 'antigravity') {
+        if (store === 'antigravity-ide') {
           return {
             sessions: [
               {
@@ -403,7 +407,7 @@ describe('ACP v1 跨目录 session/list 与 listAllSessions 能力 (#4778)', () 
             (params._meta as Record<string, unknown> | undefined)?.['sh.kettu/session-args'] as
               Record<string, string> | undefined
           )?.['--app-data-dir'] ?? 'antigravity-cli'
-        if (params.sessionId !== 'cli-1' && store !== 'antigravity') {
+        if (params.sessionId !== 'cli-1' && store !== 'antigravity-ide') {
           throw new RequestError(-32002, 'Resource not found')
         }
         return {}
@@ -415,7 +419,7 @@ describe('ACP v1 跨目录 session/list 与 listAllSessions 能力 (#4778)', () 
             (params._meta as Record<string, unknown> | undefined)?.['sh.kettu/session-args'] as
               Record<string, string> | undefined
           )?.['--app-data-dir'] ?? 'antigravity-cli'
-        if (params.sessionId !== 'cli-1' && store !== 'antigravity') {
+        if (params.sessionId !== 'cli-1' && store !== 'antigravity-ide') {
           throw new RequestError(-32002, 'Resource not found')
         }
         return {}
@@ -432,10 +436,10 @@ describe('ACP v1 跨目录 session/list 与 listAllSessions 能力 (#4778)', () 
       await connection.initialize('1.0.0')
       const page = await connection.listSessions(null, null)
 
-      // Only antigravity-cli (default, no _meta) and present antigravity store are probed.
+      // Only antigravity-cli (default, no _meta) and present antigravity-ide store are probed.
       expect(listRequests).toEqual([
         {},
-        { _meta: { 'sh.kettu/session-args': { '--app-data-dir': 'antigravity' } } },
+        { _meta: { 'sh.kettu/session-args': { '--app-data-dir': 'antigravity-ide' } } },
       ])
       expect(page.sessions).toEqual([
         {
@@ -461,6 +465,7 @@ describe('ACP v1 跨目录 session/list 与 listAllSessions 能力 (#4778)', () 
           title: 'CLI conversation',
           updatedAt: '2026-12-10T07:00:00.000Z',
           cwd: 'D:\\projects\\app',
+          agySource: 'cli',
         },
       ])
 
@@ -474,17 +479,17 @@ describe('ACP v1 跨目录 session/list 与 listAllSessions 能力 (#4778)', () 
         {
           method: 'load',
           sessionId: 'desk-1',
-          meta: { 'sh.kettu/session-args': { '--app-data-dir': 'antigravity' } },
+          meta: { 'sh.kettu/session-args': { '--app-data-dir': 'antigravity-ide' } },
         },
         {
           method: 'load',
           sessionId: 'desk-memory-only',
-          meta: { 'sh.kettu/session-args': { '--app-data-dir': 'antigravity' } },
+          meta: { 'sh.kettu/session-args': { '--app-data-dir': 'antigravity-ide' } },
         },
         {
           method: 'resume',
           sessionId: 'desk-memory-only',
-          meta: { 'sh.kettu/session-args': { '--app-data-dir': 'antigravity' } },
+          meta: { 'sh.kettu/session-args': { '--app-data-dir': 'antigravity-ide' } },
         },
         { method: 'load', sessionId: 'cli-1', meta: undefined },
       ])
@@ -496,7 +501,7 @@ describe('ACP v1 跨目录 session/list 与 listAllSessions 能力 (#4778)', () 
   it('skips extra probes when no extra Antigravity stores exist or router does not advertise --app-data-dir (#4986)', async () => {
     const emptyHome = await makeTempHome()
     const populatedHome = await makeTempHome()
-    await seedAgyTrajectory(populatedHome, 'antigravity', 'desk-1')
+    await seedAgyTrajectory(populatedHome, 'antigravity-ide', 'desk-1')
 
     const seenEmpty: Array<Record<string, unknown>> = []
     const appWithRouter = agent({ name: 'agy-routed' })

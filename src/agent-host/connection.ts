@@ -298,6 +298,11 @@ export interface OpenedSession extends SessionSetup {
 }
 
 export interface ListedSession {
+  originalCwd?: string
+  agySource?: 'desktop' | 'cli'
+  stepCount?: number
+  /** Host-only account root for a desktop snapshot, never taken from the renderer. */
+  agyDesktopRoot?: string
   /** The agent's own id for the session. */
   sessionId: string
   title: string | null
@@ -735,6 +740,7 @@ export interface SessionOptions {
   suggestions?: boolean
   /** Antigravity next-message suggestion route chosen for this attach, persisted on `session/new`. */
   agySuggestRoute?: AgySuggestMode
+  agyCliCopy?: true
   /** Codex next-message suggestion route chosen for this attach, persisted on `session/new`. */
   codexSuggestRoute?: CodexSuggestMode
   /**

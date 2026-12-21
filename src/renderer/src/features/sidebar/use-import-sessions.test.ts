@@ -454,6 +454,54 @@ describe('useImportSessions regressions (#7183, #7184, #7185)', () => {
     mockProjects = [projectA, projectB]
   })
 
+  it('prevents importing all-folder Antigravity history into the wrong project by accident', async () => {
+    mockAgents = [makeAgent('antigravity', 'Antigravity', true)]
+    const imports: string[] = []
+    hostMock.mockImplementation(
+      async (method: string, params: { projectPath: string; allFolders?: boolean }) => {
+        if (method === 'sessions.import') {
+          imports.push(params.projectPath)
+          return makeSummary('copy', params.projectPath, 'antigravity')
+        }
+        return {
+          sessions: params.allFolders
+            ? [
+                makeSession('prior', {
+                  agySource: 'desktop',
+                  cwd: projectB.path,
+                  originalCwd: '/old/location',
+                }),
+                makeSession('unknown', { agySource: 'desktop' }),
+              ]
+            : [],
+          nextCursor: null,
+        }
+      },
+    )
+    const hook = mountHook(() =>
+      useImportSessions({ project: projectA, open: true, onOpenChange: vi.fn() }),
+    )
+    await flushMicrotasks()
+    hook.current.changeScope('antigravity', 'all')
+    await flushMicrotasks()
+    hook.current.selectKeys([importKey('antigravity', 'prior')], true)
+    expect(hook.current.suggestedTarget).toEqual(projectB)
+    await hook.current.importSelected()
+    expect(imports).toEqual([])
+    hook.current.setConfirmedTarget(true)
+    expect(hook.current.needsConfirmation).toBe(false)
+    hook.current.selectKeys([importKey('antigravity', 'unknown')], true)
+    expect(hook.current.suggestedTarget).toBeUndefined()
+    expect(hook.current.needsConfirmation).toBe(true)
+    hook.current.selectKeys([importKey('antigravity', 'unknown')], false)
+    hook.current.changeTarget(projectB.path)
+    await flushMicrotasks()
+    expect(hook.current.needsConfirmation).toBe(false)
+    await hook.current.importSelected()
+    expect(imports).toEqual([projectB.path])
+    hook.unmount()
+  })
+
   it('keeps nextCursor and allows fetching page 21+ when first 20 pages return empty (#7183)', async () => {
     mockAgents = [makeAgent('antigravity', 'Antigravity', false)]
     const page1To20 = deferred<{ sessions: ImportableSession[]; nextCursor: string | null }>()

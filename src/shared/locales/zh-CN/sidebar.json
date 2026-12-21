@@ -589,6 +589,16 @@
     "unknown": "状态未知"
   },
   "import": {
+    "antigravitySource": {
+      "desktop": "Antigravity 桌面端",
+      "cli": "Antigravity CLI"
+    },
+    "stepCount_other": "{{count}} 步",
+    "desktopCopyNotice": "导入会复制到 CLI，桌面端原件不变。",
+    "previousFolder": "原目录：{{path}}",
+    "noFolder": "未关联目录",
+    "confirmOtherFolder_other": "{{count}} 条会话来自其他目录或未关联目录，仍导入「{{project}}」",
+    "switchTarget": "改为导入「{{project}}」",
     "title": "将会话导入「{{project}}」",
     "description": "智能体在这个文件夹或其他路径下的已有会话，比如换过路径的仓库或工作树。",
     "targetProject": "目标项目",

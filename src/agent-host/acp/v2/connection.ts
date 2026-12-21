@@ -77,7 +77,7 @@ import {
 import type { AgentTransport } from '../../driver'
 import { getEnv } from '../../find-command'
 import { t } from '../../i18n'
-import { normalizeLocalPath } from '../../paths'
+import { normalizeReportedCwd } from '../../paths'
 import type { ProcessId } from '../../process-tree'
 import { base64Size, fileBaseName } from '../../replayed-content'
 import {
@@ -138,11 +138,11 @@ import {
   AGY_APP_DATA_DIR_FLAG,
   DEFAULT_AGY_APP_DATA_DIR,
   isSafeAgyAppDataDir,
-  listAgySessionsAcrossStores,
   offersSessionArg,
   resolveAgyAppDataDir,
   SESSION_ARGS_META,
 } from '../agy-store'
+import { listAgyImports, requireAgyCliCopy } from '../agy-desktop'
 import {
   codebuddyModelSelection,
   isCodebuddyModelDependentOption,
@@ -2327,8 +2327,14 @@ export class AcpV2Connection implements AgentConnection {
   private async agySessionArgsMeta(
     sessionId: string,
     reuseCached = false,
+    cliCopy = false,
   ): Promise<Record<string, unknown> | undefined> {
     if (!this.agy) return undefined
+    if (cliCopy) {
+      await requireAgyCliCopy(this.hooks, sessionId)
+      this.agyAppDataDirs.set(sessionId, DEFAULT_AGY_APP_DATA_DIR)
+      return undefined
+    }
     let dir: string | null = reuseCached ? (this.agyAppDataDirs.get(sessionId) ?? null) : null
     if (dir === null) {
       dir = this.hooks.agyAppDataDir
@@ -2850,7 +2856,9 @@ export class AcpV2Connection implements AgentConnection {
     options: SessionOptions = {},
   ): Promise<SessionSetup> {
     this.refuseDriverProvider(options)
-    const agyStoreMeta = this.agy ? await this.agySessionArgsMeta(sessionId) : undefined
+    const agyStoreMeta = this.agy
+      ? await this.agySessionArgsMeta(sessionId, false, options.agyCliCopy)
+      : undefined
     const mergedMeta = {
       ...(sessionMeta(this.hooks.agentId, options) ?? {}),
       ...(agyStoreMeta ?? {}),
@@ -2922,7 +2930,9 @@ export class AcpV2Connection implements AgentConnection {
     options: SessionOptions = {},
   ): Promise<SessionSetup> {
     this.refuseDriverProvider(options)
-    const agyStoreMeta = this.agy ? await this.agySessionArgsMeta(sessionId, true) : undefined
+    const agyStoreMeta = this.agy
+      ? await this.agySessionArgsMeta(sessionId, true, options.agyCliCopy)
+      : undefined
     const meta = { ...(sessionMeta(this.hooks.agentId, options) ?? {}), ...(agyStoreMeta ?? {}) }
     const hasMeta = Object.keys(meta).length > 0
     const servers = v2McpServers(options.mcpServers, this.mcpSupport)
@@ -3265,7 +3275,7 @@ export class AcpV2Connection implements AgentConnection {
         sessionId: info.sessionId,
         title: info.title ?? null,
         updatedAt: info.updatedAt ?? null,
-        cwd: info.cwd ? normalizeLocalPath(info.cwd, platform) : info.cwd,
+        cwd: info.cwd ? normalizeReportedCwd(info.cwd, platform) : info.cwd,
       })),
       nextCursor: response.nextCursor ?? null,
     }
@@ -3275,10 +3285,14 @@ export class AcpV2Connection implements AgentConnection {
     cwd: string | null,
     cursor: string | null,
   ): Promise<{ sessions: ListedSession[]; nextCursor: string | null }> {
-    if (!this.agy || !this.agyAppDataDirRouting) {
+    if (!this.agy) {
       return this.listSessionsFromStore(DEFAULT_AGY_APP_DATA_DIR, cwd, cursor)
     }
-    const merged = await listAgySessionsAcrossStores({
+    const merged = await listAgyImports({
+      cwd,
+      routing: this.agyAppDataDirRouting,
+      geminiDir: this.hooks.agyGeminiDir,
+      platform: this.hooks.platform,
       cursor,
       home: this.hooks.home,
       resolveOwner: (sessionId) =>

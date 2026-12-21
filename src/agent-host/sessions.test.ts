@@ -16,6 +16,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { PassThrough } from 'node:stream'
+import { pathToFileURL } from 'node:url'
 import { agent, methods, RequestError } from '@agentclientprotocol/sdk/unstable'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentStatus, PlanLimit, SessionSummary } from '@shared/agent-host'
@@ -24856,8 +24857,8 @@ describe('listImportable cwd filtering (#4047) and Pi outside JSONL replay (#409
     }
   })
 
-  it('lists, imports, and loads Antigravity Desktop sessions across AGY_APP_DATA_DIRS without -32002 (#4986)', async () => {
-    const repo = path.join(dir, 'repo-agy-desktop-current')
+  it('lists desktop SQLite sessions and replays the CLI copy without routing to the original (#4986)', async () => {
+    const repo = path.join(dir, '学习 repo')
     const other = path.join(dir, 'repo-agy-desktop-other')
     const agyHome = path.join(dir, 'agy-home-4986')
     await mkdir(repo, { recursive: true })
@@ -24870,14 +24871,34 @@ describe('listImportable cwd filtering (#4047) and Pi outside JSONL replay (#409
       path.join(agyHome, '.gemini', 'antigravity-cli', 'conversations', 'cli-cur.db'),
       'trajectory',
     )
-    await writeFile(
-      path.join(agyHome, '.gemini', 'antigravity', 'conversations', 'desk-cur.db'),
-      'trajectory',
-    )
-    await writeFile(
-      path.join(agyHome, '.gemini', 'antigravity', 'conversations', 'desk-other.db'),
-      'trajectory',
-    )
+    const desktop = path.join(agyHome, '.gemini', 'antigravity')
+    const target = path.join(agyHome, '.gemini', 'antigravity-cli', 'conversations', 'desk-cur.db')
+    const db = new DatabaseSync(path.join(desktop, 'conversation_summaries.db'))
+    db.exec(`CREATE TABLE conversation_summaries (conversation_id, title, preview, step_count,
+      workspace_uris, last_modified_time, parent_conversation_id, nesting_depth, status,
+      not_fully_idle, killed, project_id)`)
+    for (const [id, folder, time, parent] of [
+      ['desk-cur', repo, '12', ''],
+      ['desk-other', other, '11', ''],
+      ['child', repo, '13', 'desk-cur'],
+    ] as const) {
+      const trajectory = new DatabaseSync(path.join(desktop, 'conversations', id + '.db'))
+      trajectory.exec(
+        'CREATE TABLE steps (step_index INTEGER PRIMARY KEY); INSERT INTO steps VALUES(1)',
+      )
+      trajectory.close()
+      db.prepare(
+        `INSERT INTO conversation_summaries VALUES (?, '', ?, 1, ?, ?, ?, 0,
+        'CASCADE_RUN_STATUS_IDLE', 0, 0, '')`,
+      ).run(
+        id,
+        'Preview ' + id,
+        JSON.stringify([pathToFileURL(folder).href]),
+        '2026-12-10 ' + time + ':00:00.123456+00:00',
+        parent,
+      )
+    }
+    db.close()
 
     const probedStores: string[] = []
     const loadedStores: Array<{ sessionId: string; store: string }> = []
@@ -24902,27 +24923,10 @@ describe('listImportable cwd filtering (#4047) and Pi outside JSONL replay (#409
       .onRequest(methods.agent.session.list, ({ params }) => {
         const store = storeOf(params._meta)
         probedStores.push(store)
-        if (store === 'antigravity') {
-          return {
-            sessions: [
-              {
-                sessionId: 'desk-cur',
-                title: 'Desktop current project',
-                updatedAt: '2026-12-10T12:00:00.000Z',
-                cwd: repo,
-              },
-              {
-                sessionId: 'desk-other',
-                title: 'Desktop other project',
-                updatedAt: '2026-12-10T11:00:00.000Z',
-                cwd: other,
-              },
-            ],
-            nextCursor: null,
-          }
-        }
         return {
           sessions: [
+            { sessionId: 'desk-cur', title: '', updatedAt: '2026-12-10T12:00:00.000Z', cwd: repo },
+            { sessionId: 'child', title: 'hidden', cwd: repo },
             {
               sessionId: 'cli-cur',
               title: 'CLI current project',
@@ -24936,10 +24940,10 @@ describe('listImportable cwd filtering (#4047) and Pi outside JSONL replay (#409
       .onRequest(methods.agent.session.load, async ({ params, client }) => {
         const store = storeOf(params._meta)
         loadedStores.push({ sessionId: params.sessionId, store })
-        const expected = params.sessionId.startsWith('desk-') ? 'antigravity' : 'antigravity-cli'
-        if (store !== expected) {
+        if (store !== 'antigravity-cli') {
           throw new RequestError(-32002, 'Resource not found')
         }
+        await access(target)
         await client.notify(methods.client.session.update, {
           sessionId: params.sessionId,
           update: {
@@ -24992,8 +24996,15 @@ describe('listImportable cwd filtering (#4047) and Pi outside JSONL replay (#409
 
       const all = await sessions.listImportable('antigravity', repo, null, true)
       expect(all.sessions.map((s) => s.acpSessionId)).toEqual(['desk-cur', 'desk-other', 'cli-cur'])
-      // Absent antigravity-ide and antigravity-idea stores are never probed.
-      expect(new Set(probedStores)).toEqual(new Set(['antigravity-cli', 'antigravity']))
+      expect(new Set(probedStores)).toEqual(new Set(['antigravity-cli']))
+      expect(current.sessions[0]).toMatchObject({
+        cwd: repo,
+        title: 'Preview desk-cur',
+        agySource: 'desktop',
+        stepCount: 1,
+        imported: false,
+      })
+      await expect(access(target)).rejects.toMatchObject({ code: 'ENOENT' })
 
       const imported = await sessions.importSession({
         agentId: 'antigravity',
@@ -25002,7 +25013,12 @@ describe('listImportable cwd filtering (#4047) and Pi outside JSONL replay (#409
       })
       const opened = await sessions.open(imported.id)
       expect(opened.session.status).toBe('ready')
-      expect(loadedStores).toEqual([{ sessionId: 'desk-cur', store: 'antigravity' }])
+      expect(imported.title).toBe('Preview desk-cur')
+      expect(loadedStores).toEqual([{ sessionId: 'desk-cur', store: 'antigravity-cli' }])
+      const again = await sessions.listImportable('antigravity', repo, null, false)
+      expect(again.sessions.filter((s) => s.acpSessionId === 'desk-cur')).toEqual([
+        expect.objectContaining({ agySource: 'cli', imported: true }),
+      ])
       const texts = opened.entries.map((entry) =>
         entry.kind === 'user'
           ? entry.content.map((b) => (b.type === 'text' ? b.text : '')).join('')

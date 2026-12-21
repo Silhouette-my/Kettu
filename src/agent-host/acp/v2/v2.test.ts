@@ -1411,7 +1411,7 @@ describe('ACP v2 connection end-to-end', () => {
       await macConn.initialize('1.0.0')
       const macPage = await macConn.listSessions(null, null)
       expect(macPage.sessions.map((s) => ({ id: s.sessionId, cwd: s.cwd }))).toEqual([
-        { id: 'v2-win', cwd: '/d%3A/projects/my%20app/%E4%B8%AD%E6%96%87' },
+        { id: 'v2-win', cwd: '/d:/projects/my app/中文' },
         { id: 'v2-uri', cwd: '/D:/projects/app' },
         { id: 'v2-posix', cwd: '/Users/dev/repo' },
       ])
@@ -1426,7 +1426,7 @@ describe('ACP v2 connection end-to-end', () => {
     const listRequests: Array<Record<string, unknown>> = []
     const resumeRequests: Array<{ sessionId: string; meta: unknown }> = []
     try {
-      const deskDir = path.join(home, '.gemini', 'antigravity', 'conversations')
+      const deskDir = path.join(home, '.gemini', 'antigravity-ide', 'conversations')
       await mkdir(deskDir, { recursive: true })
       await writeFile(path.join(deskDir, 'v2-desk-1.db'), 'trajectory')
 
@@ -1444,7 +1444,7 @@ describe('ACP v2 connection end-to-end', () => {
               (params._meta as Record<string, unknown> | undefined)?.['sh.kettu/session-args'] as
                 Record<string, string> | undefined
             )?.['--app-data-dir'] ?? 'antigravity-cli'
-          if (store === 'antigravity') {
+          if (store === 'antigravity-ide') {
             return {
               sessions: [
                 {
@@ -1480,7 +1480,7 @@ describe('ACP v2 connection end-to-end', () => {
               (params._meta as Record<string, unknown> | undefined)?.['sh.kettu/session-args'] as
                 Record<string, string> | undefined
             )?.['--app-data-dir'] ?? 'antigravity-cli'
-          if (params.sessionId !== 'v2-cli-1' && store !== 'antigravity') {
+          if (params.sessionId !== 'v2-cli-1' && store !== 'antigravity-ide') {
             throw new V2RequestError(-32002, 'Resource not found')
           }
           return {}
@@ -1498,7 +1498,7 @@ describe('ACP v2 connection end-to-end', () => {
 
         expect(listRequests).toEqual([
           {},
-          { _meta: { 'sh.kettu/session-args': { '--app-data-dir': 'antigravity' } } },
+          { _meta: { 'sh.kettu/session-args': { '--app-data-dir': 'antigravity-ide' } } },
         ])
         expect(page.sessions.map((s) => s.sessionId)).toEqual([
           'v2-desk-1',
@@ -1513,11 +1513,11 @@ describe('ACP v2 connection end-to-end', () => {
         expect(resumeRequests).toEqual([
           {
             sessionId: 'v2-desk-1',
-            meta: { 'sh.kettu/session-args': { '--app-data-dir': 'antigravity' } },
+            meta: { 'sh.kettu/session-args': { '--app-data-dir': 'antigravity-ide' } },
           },
           {
             sessionId: 'v2-desk-mem',
-            meta: { 'sh.kettu/session-args': { '--app-data-dir': 'antigravity' } },
+            meta: { 'sh.kettu/session-args': { '--app-data-dir': 'antigravity-ide' } },
           },
           { sessionId: 'v2-cli-1', meta: undefined },
         ])

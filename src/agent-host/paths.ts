@@ -1,5 +1,6 @@
 // Project paths: canonicalization and comparison by the platform's rules.
 
+import { existsSync } from 'node:fs'
 import path from 'node:path'
 import type { Platform } from '@shared/platform'
 import { isWindowsUrlPathname, normalizeWindowsUrlPathname } from '@shared/windows-path'
@@ -69,6 +70,41 @@ export function normalizeLocalPath(value: string, platform: Platform): string {
     return normalizeWindowsUrlPathname(value)
   }
   return value
+}
+
+/**
+ * Normalizes a working directory reported by an agent. ACP agents sometimes strip the file URI
+ * scheme but leave its percent-encoded pathname; decode that form only when the encoded literal
+ * is not itself an existing local path.
+ */
+export function normalizeReportedCwd(value: string, platform: Platform): string {
+  if (/%(?:2f|5c)/i.test(value)) return value
+  try {
+    if (
+      decodeURIComponent(value)
+        .split(/[\\/]/)
+        .some((segment) => segment === '.' || segment === '..')
+    ) {
+      return value
+    }
+  } catch {
+    if (!FILE_URI.test(value)) return value
+  }
+  const normalized = normalizeLocalPath(value, platform)
+  if (
+    !normalized ||
+    FILE_URI.test(value) ||
+    (platform === 'win32' && isWindowsUrlPathname(value))
+  ) {
+    return normalized
+  }
+  if (!value.includes('%') || existsSync(value)) return normalized
+  try {
+    const decoded = decodeURIComponent(value)
+    return normalizeLocalPath(decoded, platform)
+  } catch {
+    return normalized
+  }
 }
 
 /**

@@ -95,6 +95,10 @@ export function ImportSessionsDialog({
     visibleSessions,
     keys,
     toImport,
+    unmatchedCount,
+    needsConfirmation,
+    suggestedTarget,
+    setConfirmedTarget,
     handleOpenChange,
     changeTarget,
     changeScope,
@@ -210,6 +214,13 @@ export function ImportSessionsDialog({
                 query={query}
                 targetProjectPath={targetProject.path}
                 projectLabel={projectLabel}
+                hasSelectedDesktop={[scopedLists.project, scopedLists.all].some((lists) =>
+                  lists[shown]?.sessions.some(
+                    (session) =>
+                      session.agySource === 'desktop' &&
+                      selected.has(importKey(shown, session.acpSessionId)),
+                  ),
+                )}
                 onScopeChange={(next) => changeScope(shown, next)}
                 onQueryChange={setQuery}
                 onSelect={selectKeys}
@@ -220,13 +231,41 @@ export function ImportSessionsDialog({
             </TabsContent>
           </Tabs>
         )}
+        {unmatchedCount > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-meta">
+            <label className="flex min-w-0 items-center gap-2">
+              <Checkbox
+                checked={!needsConfirmation}
+                onCheckedChange={setConfirmedTarget}
+                disabled={running}
+              />
+              <span className="break-words">
+                {t('import.confirmOtherFolder', {
+                  count: unmatchedCount,
+                  project: targetProject.name,
+                })}
+              </span>
+            </label>
+            {suggestedTarget && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={running}
+                title={hostPath(suggestedTarget.path)}
+                onClick={() => changeTarget(suggestedTarget.path)}
+              >
+                {t('import.switchTarget', { project: suggestedTarget.name })}
+              </Button>
+            )}
+          </div>
+        )}
         <DialogFooter>
           <Button variant="outline" size="md" onClick={() => handleOpenChange(false)}>
             {t('common:actions.cancel')}
           </Button>
           <Button
             size="md"
-            disabled={running || toImport.length === 0}
+            disabled={running || toImport.length === 0 || needsConfirmation}
             onClick={() => void importSelected()}
           >
             {running ? (
@@ -320,6 +359,7 @@ function SessionList({
   query,
   targetProjectPath,
   projectLabel,
+  hasSelectedDesktop,
   onScopeChange,
   onQueryChange,
   onSelect,
@@ -343,6 +383,7 @@ function SessionList({
   query: string
   targetProjectPath: string
   projectLabel: (folderPath: string) => string
+  hasSelectedDesktop: boolean
   onScopeChange: (scope: ImportScope) => void
   onQueryChange: (query: string) => void
   onSelect: (keys: readonly string[], on: boolean) => void
@@ -493,6 +534,11 @@ function SessionList({
   return (
     <>
       {filterBar}
+      {hasSelectedDesktop && (
+        <p className="border-b border-subtle bg-subtle/50 px-4 py-2 text-meta text-secondary">
+          {t('import.desktopCopyNotice')}
+        </p>
+      )}
       {listState === 'no_match' ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
           <p className="text-ui text-secondary">{t('import.noMatch', { query: trimmedQuery })}</p>
@@ -541,7 +587,9 @@ function SessionList({
               const key = importKey(agentId, s.acpSessionId)
               const showCwd =
                 Boolean(s.cwd) &&
-                (scope === 'all' || !sameFolder(s.cwd, hostPath(targetProjectPath)))
+                (s.agySource !== undefined ||
+                  scope === 'all' ||
+                  !sameFolder(s.cwd, hostPath(targetProjectPath)))
               return (
                 <li key={s.acpSessionId}>
                   <SessionRow
@@ -664,6 +712,20 @@ function SessionRow({
               className="size-3 shrink-0 opacity-70"
             />
             <span className="min-w-0 truncate font-mono">{formatImportCwd(session.cwd)}</span>
+          </span>
+        )}
+        {session.originalCwd && (
+          <span className="truncate text-meta text-tertiary" title={session.originalCwd}>
+            {t('import.previousFolder', { path: formatImportCwd(session.originalCwd) })}
+          </span>
+        )}
+        {session.agySource && (
+          <span className="flex items-center gap-1 text-meta text-tertiary">
+            <span>{t(`import.antigravitySource.${session.agySource}`)}</span>
+            {!session.cwd && <span>· {t('import.noFolder')}</span>}
+            {session.stepCount !== undefined && (
+              <span>· {t('import.stepCount', { count: session.stepCount })}</span>
+            )}
           </span>
         )}
         {failure && <span className="line-clamp-2 text-meta text-danger">{failure}</span>}

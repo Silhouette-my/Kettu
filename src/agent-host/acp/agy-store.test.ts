@@ -135,6 +135,8 @@ describe('resolveAgyAppDataDir', () => {
     })
     expect(await resolveAgyAppDataDir('ide-1', home)).toBe('antigravity')
     expect(await agyAppDataDirOverride('ide-1', home)).toBe('antigravity')
+    await writeTrajectory(home, DEFAULT_AGY_APP_DATA_DIR, 'ide-1', '.db')
+    expect(await agyAppDataDirOverride('ide-1', home)).toBeNull()
 
     expect(await resolveAgyAppDataDir('cli-1', home)).toBe('antigravity-cli')
     expect(await agyAppDataDirOverride('cli-1', home)).toBeNull()

@@ -96,7 +96,7 @@ import {
   isAgyTransientNetworkError,
 } from '../antigravity-token'
 import { t } from '../i18n'
-import { normalizeLocalPath } from '../paths'
+import { normalizeReportedCwd } from '../paths'
 import {
   AgySuggestionStripper,
   type MarkerOutcome,
@@ -300,11 +300,11 @@ import {
   AGY_APP_DATA_DIR_FLAG,
   DEFAULT_AGY_APP_DATA_DIR,
   isSafeAgyAppDataDir,
-  listAgySessionsAcrossStores,
   offersSessionArg,
   resolveAgyAppDataDir,
   SESSION_ARGS_META,
 } from './agy-store'
+import { listAgyImports, requireAgyCliCopy } from './agy-desktop'
 import { AgySwarm, stripAgySwarmDeadHint } from './agy-swarm'
 import { inferSwarmWorkerRole } from '@shared/swarm'
 import { mcpCallOf } from '@shared/mcp-call'
@@ -3586,8 +3586,14 @@ export class AcpConnection implements AgentConnection {
   private async agySessionArgsMeta(
     sessionId: string,
     useCached = false,
+    cliCopy = false,
   ): Promise<Record<string, unknown> | undefined> {
     if (!this.agy) return undefined
+    if (cliCopy) {
+      await requireAgyCliCopy(this.hooks, sessionId)
+      this.agyAppDataDirs.set(sessionId, DEFAULT_AGY_APP_DATA_DIR)
+      return undefined
+    }
     let dir: string | null | undefined = useCached ? this.agyAppDataDirs.get(sessionId) : undefined
     if (dir === undefined) {
       try {
@@ -3736,7 +3742,7 @@ export class AcpConnection implements AgentConnection {
         : undefined
     const meta = this.mergeMeta(
       this.meta(options),
-      await this.agySessionArgsMeta(sessionId),
+      await this.agySessionArgsMeta(sessionId, false, options.agyCliCopy),
       grokMeta,
     )
     // The replay shows its sub-agents again, below; drop stale background commands from any prior run.
@@ -3842,7 +3848,10 @@ export class AcpConnection implements AgentConnection {
     cwd: string,
     options: SessionOptions = {},
   ): Promise<SessionSetup> {
-    const meta = this.mergeMeta(this.meta(options), await this.agySessionArgsMeta(sessionId))
+    const meta = this.mergeMeta(
+      this.meta(options),
+      await this.agySessionArgsMeta(sessionId, false, options.agyCliCopy),
+    )
     let response
     try {
       response = await this.call(() =>
@@ -3880,7 +3889,7 @@ export class AcpConnection implements AgentConnection {
         : undefined
     const meta = this.mergeMeta(
       this.meta(options),
-      await this.agySessionArgsMeta(sessionId),
+      await this.agySessionArgsMeta(sessionId, false, options.agyCliCopy),
       grokMeta,
     )
     const open = (flagged: boolean) => {
@@ -4501,7 +4510,7 @@ export class AcpConnection implements AgentConnection {
         sessionId: info.sessionId,
         title: info.title ?? null,
         updatedAt: info.updatedAt ?? null,
-        cwd: info.cwd ? normalizeLocalPath(info.cwd, platform) : info.cwd,
+        cwd: info.cwd ? normalizeReportedCwd(info.cwd, platform) : info.cwd,
       })),
       nextCursor: response.nextCursor ?? null,
     }
@@ -4511,10 +4520,14 @@ export class AcpConnection implements AgentConnection {
     cwd: string | null,
     cursor: string | null,
   ): Promise<{ sessions: ListedSession[]; nextCursor: string | null }> {
-    if (!this.agy || !this.agyAppDataDirRouting) {
+    if (!this.agy) {
       return this.listSessionsFromStore(DEFAULT_AGY_APP_DATA_DIR, cwd, cursor)
     }
-    const merged = await listAgySessionsAcrossStores({
+    const merged = await listAgyImports({
+      cwd,
+      routing: this.agyAppDataDirRouting,
+      geminiDir: this.hooks.agyGeminiDir,
+      platform: this.hooks.platform,
       cursor,
       home: this.hooks.home,
       resolveOwner: (sessionId) =>

@@ -23,6 +23,7 @@ import {
   isSelectableForImport,
   markImported,
   pruneSelectedForAgent,
+  sameFolder,
   selectedSessions,
   shownAgent,
   withKeys,
@@ -82,6 +83,7 @@ export function useImportSessions({
   const [busy, setBusy] = useState<string | null>(null)
   const [failed, setFailed] = useState<Record<string, string>>({})
   const [running, setRunning] = useState(false)
+  const [confirmedTarget, setConfirmedTarget] = useState(false)
   // Each opening, closing, or unmount bumps `run` so late import/fork callbacks cannot affect
   // a newer dialog or navigate away after cancellation.
   const run = useRef(0)
@@ -206,6 +208,7 @@ export function useImportSessions({
     setShownKey(openKey)
     if (open) {
       setTargetPath(project.path)
+      setConfirmedTarget(false)
       setScopedLists(emptyScopedLists())
       setScopes({})
       setQuery('')
@@ -262,6 +265,7 @@ export function useImportSessions({
     projectRun.current += 1
     requestedProject.current = new Set()
     setTargetPath(nextPath)
+    setConfirmedTarget(false)
     // Keep all-folders lists and selectable selections from them; refresh project-scoped lists.
     const nextScoped = updateScopedLists((s) => ({ ...s, project: {} }))
     updateSelected((prev) => {
@@ -290,6 +294,7 @@ export function useImportSessions({
   }
 
   const selectKeys = (picked: readonly string[], on: boolean) => {
+    setConfirmedTarget(false)
     updateSelected((s) => withKeys(s, picked, on))
   }
 
@@ -304,9 +309,19 @@ export function useImportSessions({
   )
   const keys = shown ? importableKeys(shown, visibleSessions) : []
   const toImport = selectedSessions(agentIds, scopedLists, selected)
+  const unmatched = toImport.filter(
+    ({ agyCwd }) => agyCwd !== undefined && !sameFolder(agyCwd, hostPath(targetProject.path)),
+  )
+  const suggestedTarget =
+    unmatched.length && unmatched.length === toImport.length
+      ? hostProjects.find((p) =>
+          unmatched.every(({ agyCwd }) => sameFolder(agyCwd, hostPath(p.path))),
+        )
+      : undefined
+  const needsConfirmation = unmatched.length > 0 && !confirmedTarget
 
   const importSelected = async () => {
-    if (running || toImport.length === 0) return
+    if (running || toImport.length === 0 || needsConfirmation) return
     const token = run.current
     const destination = targetProject.path
     setRunning(true)
@@ -405,6 +420,10 @@ export function useImportSessions({
     visibleSessions,
     keys,
     toImport,
+    unmatchedCount: unmatched.length,
+    needsConfirmation,
+    suggestedTarget,
+    setConfirmedTarget,
     handleOpenChange,
     changeTarget,
     changeScope,
